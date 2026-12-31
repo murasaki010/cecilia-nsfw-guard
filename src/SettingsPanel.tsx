@@ -1,5 +1,5 @@
 import type { RendererExtensionContext } from '@acidify/cecilia-plugin-sdk/renderer';
-import { Button, Separator, Stack, Switch, TextField } from '@acidify/cecilia-plugin-sdk/ui';
+import { Avatar, Button, Separator, Stack, Switch, TextField } from '@acidify/cecilia-plugin-sdk/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -17,7 +17,7 @@ import {
   removeGroupRule,
   toggleGroupEnabled,
 } from './config.ts';
-import { loadContactNameCatalog, resolveGroupName } from './contacts.ts';
+import { groupAvatarUrl, loadContactNameCatalog, resolveGroupName, userAvatarUrl } from './contacts.ts';
 
 function encodeSvgDataUrl(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -51,9 +51,9 @@ export interface SettingsPanelProps {
 function ruleModeSummary(rule: GroupNsfwRule): string {
   if (!rule.enabled) return '已暂停';
   if (rule.mode === 'blacklist') {
-    return rule.blacklist.length > 0 ? `黑名单 · 仅模糊 ${rule.blacklist.length} 人` : '黑名单 · 未选择成员';
+    return rule.blacklist.length > 0 ? `黑名单 · ${rule.blacklist.length} 人` : '黑名单';
   }
-  return rule.whitelist.length > 0 ? `白名单 · 豁免 ${rule.whitelist.length} 人` : '全群模糊';
+  return rule.whitelist.length > 0 ? `白名单 · ${rule.whitelist.length} 人` : '全群模糊';
 }
 
 export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps) {
@@ -277,12 +277,20 @@ export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps)
               return (
                 <li key={rule.id} className="mp-group-card">
                   <div className="mp-group-card-top">
-                    <div className="mp-target-meta">
-                      <span className="mp-target-name">{displayName || rule.id}</span>
-                      <span className="mp-target-sub">
-                        {displayName && <span className="mp-target-id">{rule.id}</span>}
-                        <span>{ruleModeSummary(rule)}</span>
-                      </span>
+                    <div className="mp-group-head">
+                      <Avatar
+                        src={groupAvatarUrl(rule.id)}
+                        name={displayName || rule.id}
+                        size="sm"
+                        className="mp-group-avatar"
+                      />
+                      <div className="mp-target-meta">
+                        <span className="mp-target-name">{displayName || rule.id}</span>
+                        <span className="mp-target-sub">
+                          {displayName && <span className="mp-target-id">{rule.id}</span>}
+                          <span>{ruleModeSummary(rule)}</span>
+                        </span>
+                      </div>
                     </div>
                     <div className="mp-group-card-actions">
                       <Switch
@@ -306,8 +314,17 @@ export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps)
                     <div className="mp-member-chips">
                       {activeMembers.map((member) => {
                         const memberLabel = userNames?.get(member.id) || member.name || member.id;
+                        const avatarSrc = userAvatarUrl(member.id);
                         return (
                           <span key={member.id} className="mp-member-chip">
+                            {avatarSrc && (
+                              <img
+                                src={avatarSrc}
+                                alt=""
+                                loading="lazy"
+                                className="mp-member-chip-avatar"
+                              />
+                            )}
                             <span className="mp-member-chip-name">{memberLabel}</span>
                             <button
                               type="button"

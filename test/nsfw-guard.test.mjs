@@ -23,11 +23,13 @@ import {
 } from '../src/config.ts';
 import {
   friendDisplayName,
+  groupAvatarUrl,
   groupDisplayName,
   loadContactNameCatalog,
   memberDisplayName,
   resolveGroupName,
   resolveUserName,
+  userAvatarUrl,
 } from '../src/contacts.ts';
 
 test('readMediaPrivacyConfig normalizes defaults, clamps blur, and migrates legacy enabledGroups', () => {
@@ -149,4 +151,7 @@ test('peer/sender resolution, blur curve, segment filter, and contact name catal
   assert.equal(catalog.users.get('30001'), '群内昵称');
   assert.equal(await resolveGroupName(fakeCtx, 10001), '备注群名');
   assert.equal(await resolveUserName(fakeCtx, 30001, { groupUin: 10001 }), '群内昵称');
+  assert.equal(userAvatarUrl('1843458386'), '/avatars/friend/1843458386/100');
+  assert.equal(groupAvatarUrl(10001), '/avatars/group/10001/100');
+  assert.equal(userAvatarUrl('invalid'), undefined);
 });

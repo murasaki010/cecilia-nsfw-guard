@@ -13,6 +13,16 @@ export function memberDisplayName(member: Pick<GroupMember, 'card' | 'nickname'>
   return member.card.trim() || member.nickname.trim();
 }
 
+export function userAvatarUrl(uin: string | number): string | undefined {
+  const id = String(uin).trim();
+  return /^[1-9]\d*$/.test(id) ? `/avatars/friend/${id}/100` : undefined;
+}
+
+export function groupAvatarUrl(groupUin: string | number): string | undefined {
+  const id = String(groupUin).trim();
+  return /^[1-9]\d*$/.test(id) ? `/avatars/group/${id}/100` : undefined;
+}
+
 export interface ContactNameCatalog {
   groups: ReadonlyMap<string, string>;
   users: ReadonlyMap<string, string>;
