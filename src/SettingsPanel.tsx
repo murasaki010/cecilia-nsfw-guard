@@ -57,7 +57,7 @@ function ruleModeSummary(rule: GroupNsfwRule): string {
 }
 
 export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps) {
-  const persisted = readMediaPrivacyConfig(config);
+  const persisted = useMemo(() => readMediaPrivacyConfig(config), [config]);
   const [draftBlur, setDraftBlur] = useState(persisted.blurStrength);
   const [inputId, setInputId] = useState('');
   const [inputError, setInputError] = useState<string | undefined>();
@@ -98,40 +98,6 @@ export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps)
       if (commitTimerRef.current) clearTimeout(commitTimerRef.current);
     };
   }, []);
-
-  // Backfill resolved group and member nicknames so they remain readable offline.
-  useEffect(() => {
-    if (!groupNames || !userNames) return;
-    let changed = false;
-    const nextRules = persisted.groupRules.map((rule) => {
-      let ruleChanged = false;
-      const liveGroup = groupNames.get(rule.id);
-      const nextName = liveGroup && liveGroup !== rule.name ? liveGroup : rule.name;
-      if (nextName !== rule.name) ruleChanged = true;
-
-      const updateMembers = (list: GroupNsfwRule['whitelist']) =>
-        list.map((member) => {
-          const live = userNames.get(member.id);
-          if (live && live !== member.name) {
-            ruleChanged = true;
-            return { ...member, name: live };
-          }
-          return member;
-        });
-
-      const nextWhitelist = updateMembers(rule.whitelist);
-      const nextBlacklist = updateMembers(rule.blacklist);
-      if (ruleChanged) {
-        changed = true;
-        return { ...rule, name: nextName, whitelist: nextWhitelist, blacklist: nextBlacklist };
-      }
-      return rule;
-    });
-
-    if (changed) {
-      void updateConfig({ groupRules: nextRules }).catch(() => {});
-    }
-  }, [groupNames, userNames, persisted.groupRules, updateConfig]);
 
   const persistPatch = (patch: Partial<MediaPrivacyConfig>) => {
     void updateConfig(patch).catch(() => {});
