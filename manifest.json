@@ -1,9 +1,9 @@
 {
   "$schema": "./node_modules/@acidify/cecilia-plugin-sdk/manifest.schema.json",
   "apiVersion": 1,
-  "id": "media-privacy",
+  "id": "nsfw-guard",
   "name": "NSFW 防护",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "murasaki010",
   "description": "在群聊顶栏或点击头像卡片开启 NSFW 防护，高斯模糊聊天缩略图（悬停清晰），支持在设置中管理防护名单。",
   "minCeciliaVersion": "0.29.0",

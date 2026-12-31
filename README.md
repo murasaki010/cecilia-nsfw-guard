@@ -18,7 +18,7 @@ A Gaussian blur privacy plugin for [Cecilia](https://github.com/Wesley-Young/Cec
 
 ## Installation
 
-Install `murasaki010/cecilia-nsfw-guard` directly in Cecilia under **Settings → Plugins**, or download `media-privacy-<version>.zip` from [Releases](https://github.com/murasaki010/cecilia-nsfw-guard/releases) and drag it into the Plugins page.
+Install `murasaki010/cecilia-nsfw-guard` directly in Cecilia under **Settings → Plugins**, or download `nsfw-guard-<version>.zip` from [Releases](https://github.com/murasaki010/cecilia-nsfw-guard/releases) and drag it into the Plugins page.
 
 ## Development
 

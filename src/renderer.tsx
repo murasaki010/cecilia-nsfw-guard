@@ -166,7 +166,7 @@ function ContactNsfwButton({
 export default defineRendererPlugin({
   activate(ctx) {
     ctx.messages.registerStandaloneRenderer({
-      id: 'media-privacy-standalone',
+      id: 'nsfw-guard-standalone',
       segmentType: '*',
       priority: 100,
       match: (segment) => isSupportedMediaSegment(segment),
@@ -184,7 +184,7 @@ export default defineRendererPlugin({
     });
 
     ctx.messages.registerSegmentRenderer({
-      id: 'media-privacy-inline',
+      id: 'nsfw-guard-inline',
       segmentType: '*',
       priority: 100,
       match: (segment) => isSupportedMediaSegment(segment),
@@ -295,7 +295,7 @@ export default defineRendererPlugin({
 
     // Keyboard shortcut to toggle NSFW for the active conversation
     ctx.commands.register({
-      id: 'media-privacy.toggle-active-nsfw',
+      id: 'nsfw-guard.toggle-active-nsfw',
       title: '切换当前会话 NSFW 防护',
       category: 'NSFW 防护',
       description: '为当前打开的群聊或好友开启/关闭 NSFW 防护',
