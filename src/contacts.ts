@@ -51,19 +51,13 @@ export async function loadContactNameCatalog(
     const label = groupDisplayName(group);
     if (label) groups.set(String(group.uin), label);
   }
-  for (const friend of friendList) {
-    const label = friendDisplayName(friend);
-    if (label) users.set(String(friend.uin), label);
-  }
 
-  const missingUsers = new Set(
-    (options?.unresolvedUserIds ?? []).filter((id) => id && !users.has(id)),
-  );
+  const missingUsers = new Set((options?.unresolvedUserIds ?? []).filter(Boolean));
   if (missingUsers.size === 0) {
     return { groups, users };
   }
 
-  // Search members in preferred groups first (active chat + enabled groups), then remaining groups.
+  // Prefer group member cards/nicknames from configured/active groups so names match the member dialog.
   const orderedGroupUins: number[] = [];
   const seenGroup = new Set<number>();
   const pushGroup = (raw: string | number | undefined) => {
@@ -73,12 +67,11 @@ export async function loadContactNameCatalog(
     orderedGroupUins.push(uin);
   };
 
+  for (const id of options?.preferredGroupIds ?? []) pushGroup(id);
   const activeChat = ctx.workspace.getActiveChat();
   if (activeChat?.peer.scene === 'group') pushGroup(activeChat.peer.uin);
-  for (const id of options?.preferredGroupIds ?? []) pushGroup(id);
   for (const group of groupList) pushGroup(group.uin);
 
-  // Cap member lookups to avoid excessive requests in accounts with hundreds of groups.
   const maxGroupsToScan = 25;
   for (const groupUin of orderedGroupUins.slice(0, maxGroupsToScan)) {
     if (missingUsers.size === 0) break;
@@ -87,6 +80,19 @@ export async function loadContactNameCatalog(
       const id = String(member.uin);
       if (!missingUsers.has(id)) continue;
       const label = memberDisplayName(member);
+      if (label) {
+        users.set(id, label);
+        missingUsers.delete(id);
+      }
+    }
+  }
+
+  // Fall back to friend remarks/nicknames for any remaining unresolved IDs.
+  if (missingUsers.size > 0) {
+    for (const friend of friendList) {
+      const id = String(friend.uin);
+      if (!missingUsers.has(id)) continue;
+      const label = friendDisplayName(friend);
       if (label) {
         users.set(id, label);
         missingUsers.delete(id);

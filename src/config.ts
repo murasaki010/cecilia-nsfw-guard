@@ -233,6 +233,22 @@ export function toggleGroupEnabled(
   return { nextRules, enabled: true };
 }
 
+/** Sets a group's enabled state without deleting the rule (used by Settings toggle switch). */
+export function setGroupEnabled(
+  rules: readonly GroupNsfwRule[],
+  groupId: string,
+  enabled: boolean,
+): GroupNsfwRule[] {
+  const existing = findGroupRule(rules, groupId);
+  if (!existing) return [...rules];
+  if (!enabled) {
+    return upsertRule(rules, groupId, existing.name, () => ({ ...existing, enabled: false }));
+  }
+  const mode: GroupFilterMode =
+    existing.mode === 'blacklist' && existing.blacklist.length === 0 ? 'whitelist' : existing.mode;
+  return upsertRule(rules, groupId, existing.name, () => ({ ...existing, enabled: true, mode }));
+}
+
 export function setGroupMode(
   rules: readonly GroupNsfwRule[],
   target: { id: string; name?: string },

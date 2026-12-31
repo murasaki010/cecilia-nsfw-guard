@@ -1,5 +1,5 @@
 import type { RendererExtensionContext } from '@acidify/cecilia-plugin-sdk/renderer';
-import type { CSSProperties, ReactNode } from 'react';
+import { type CSSProperties, type ReactNode, useMemo } from 'react';
 
 import { computeBlurVisuals, isMediaProtected, readMediaPrivacyConfig } from './config.ts';
 
@@ -12,7 +12,8 @@ export interface MediaPrivacyBoxProps {
 }
 
 export function MediaPrivacyBox({ ctx, groupId, senderId, inline = false, renderDefault }: MediaPrivacyBoxProps) {
-  const config = readMediaPrivacyConfig(ctx.config.useConfig());
+  const rawConfig = ctx.config.useConfig();
+  const config = useMemo(() => readMediaPrivacyConfig(rawConfig), [rawConfig]);
   if (!isMediaProtected(config, groupId, senderId)) {
     return <>{renderDefault()}</>;
   }

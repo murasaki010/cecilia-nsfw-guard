@@ -1,6 +1,6 @@
 import { defineRendererPlugin, type RendererExtensionContext } from '@acidify/cecilia-plugin-sdk/renderer';
 import { Button, Tooltip } from '@acidify/cecilia-plugin-sdk/ui';
-import type { MouseEvent } from 'react';
+import { type MouseEvent, useMemo } from 'react';
 
 import {
   findGroupRule,
@@ -11,6 +11,7 @@ import {
   resolveSenderId,
   toggleGroupEnabled,
 } from './config.ts';
+import { updatePrivacyConfig } from './config-queue.ts';
 import { resolveGroupName } from './contacts.ts';
 import { GroupMemberDialog } from './GroupMemberDialog.tsx';
 import { ShieldAlertIcon, ShieldIcon } from './icons.tsx';
@@ -27,7 +28,8 @@ function GroupNsfwToggle({
   groupId: string;
   groupName: string;
 }) {
-  const config = readMediaPrivacyConfig(ctx.config.useConfig());
+  const rawConfig = ctx.config.useConfig();
+  const config = useMemo(() => readMediaPrivacyConfig(rawConfig), [rawConfig]);
   const rule = findGroupRule(config.groupRules, groupId);
   const active = isGroupRuleActive(rule);
 
@@ -41,16 +43,10 @@ function GroupNsfwToggle({
 
   const handleToggle = () => {
     void (async () => {
-      try {
-        const resolvedName = active ? groupName : await resolveGroupName(ctx, Number(groupId), groupName);
-        const { nextRules } = toggleGroupEnabled(config.groupRules, {
-          id: groupId,
-          name: resolvedName,
-        });
-        await ctx.config.update({ groupRules: nextRules });
-      } catch {
-        // Ignore persistence errors silently.
-      }
+      const resolvedName = active ? groupName : await resolveGroupName(ctx, Number(groupId), groupName);
+      await updatePrivacyConfig(ctx, (latest) => ({
+        groupRules: toggleGroupEnabled(latest.groupRules, { id: groupId, name: resolvedName }).nextRules,
+      }));
     })();
   };
 
@@ -161,14 +157,10 @@ export default defineRendererPlugin({
       onAction: async ({ conversation }) => {
         const uin = conversation.peer.uin;
         const id = String(uin);
-        const config = readMediaPrivacyConfig(ctx.config.get());
-        try {
-          const name = await resolveGroupName(ctx, uin, conversation.name);
-          const { nextRules } = toggleGroupEnabled(config.groupRules, { id, name });
-          await ctx.config.update({ groupRules: nextRules });
-        } catch {
-          // Ignore persistence errors silently.
-        }
+        const name = await resolveGroupName(ctx, uin, conversation.name);
+        await updatePrivacyConfig(ctx, (latest) => ({
+          groupRules: toggleGroupEnabled(latest.groupRules, { id, name }).nextRules,
+        }));
       },
     });
 
@@ -185,14 +177,10 @@ export default defineRendererPlugin({
         if (!active || active.peer.scene !== 'group') return;
         const uin = active.peer.uin;
         const id = String(uin);
-        const current = readMediaPrivacyConfig(ctx.config.get());
-        try {
-          const name = await resolveGroupName(ctx, uin, active.conversation.name);
-          const { nextRules } = toggleGroupEnabled(current.groupRules, { id, name });
-          await ctx.config.update({ groupRules: nextRules });
-        } catch {
-          // Ignore persistence errors silently.
-        }
+        const name = await resolveGroupName(ctx, uin, active.conversation.name);
+        await updatePrivacyConfig(ctx, (latest) => ({
+          groupRules: toggleGroupEnabled(latest.groupRules, { id, name }).nextRules,
+        }));
       },
     });
   },

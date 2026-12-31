@@ -17,10 +17,12 @@ import {
   removeGroupRule,
   resolveGroupId,
   resolveSenderId,
+  setGroupEnabled,
   setGroupMode,
   toggleGroupEnabled,
   toggleGroupMember,
 } from '../src/config.ts';
+import { updatePrivacyConfig } from '../src/config-queue.ts';
 import {
   friendDisplayName,
   groupAvatarUrl,
@@ -154,4 +156,45 @@ test('peer/sender resolution, blur curve, segment filter, and contact name catal
   assert.equal(userAvatarUrl('1843458386'), '/avatars/friend/1843458386/100');
   assert.equal(groupAvatarUrl(10001), '/avatars/group/10001/100');
   assert.equal(userAvatarUrl('invalid'), undefined);
+});
+
+test('setGroupEnabled pauses without deleting rule and updatePrivacyConfig serializes rapid clicks', async () => {
+  const initial = addGroupRule([], { id: '10001', name: '测试群' }).nextRules;
+  const paused = setGroupEnabled(initial, '10001', false);
+  assert.equal(paused.length, 1);
+  assert.equal(paused[0]?.enabled, false);
+  const resumed = setGroupEnabled(paused, '10001', true);
+  assert.equal(resumed[0]?.enabled, true);
+
+  // Simulate slow IPC where two rapid clicks fire before the first update resolves.
+  let persisted = { blurStrength: 55, groupRules: [] };
+  const fakeCtx = {
+    config: {
+      get: () => persisted,
+      update: async (patch) => {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        persisted = { ...persisted, ...patch };
+      },
+    },
+  };
+
+  const p1 = updatePrivacyConfig(fakeCtx, (latest) => ({
+    groupRules: toggleGroupMember(latest.groupRules, { id: '10001', name: '群' }, 'blacklist', {
+      id: '20001',
+      name: 'A',
+    }),
+  }));
+  const p2 = updatePrivacyConfig(fakeCtx, (latest) => ({
+    groupRules: toggleGroupMember(latest.groupRules, { id: '10001', name: '群' }, 'blacklist', {
+      id: '20002',
+      name: 'B',
+    }),
+  }));
+  await Promise.all([p1, p2]);
+
+  const rule = findGroupRule(persisted.groupRules, '10001');
+  assert.deepEqual(
+    rule?.blacklist.map((m) => m.id),
+    ['20001', '20002'],
+  );
 });

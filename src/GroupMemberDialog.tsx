@@ -14,7 +14,11 @@ import {
   setGroupMode,
   toggleGroupMember,
 } from './config.ts';
+import { updatePrivacyConfig } from './config-queue.ts';
 import { memberDisplayName, userAvatarUrl } from './contacts.ts';
+
+const INITIAL_VISIBLE_MEMBERS = 100;
+const VISIBLE_MEMBERS_STEP = 100;
 
 export interface GroupMemberDialogProps {
   ctx: RendererExtensionContext;
@@ -31,10 +35,12 @@ interface MemberRowItem {
 }
 
 export function GroupMemberDialog({ ctx, groupId, groupName, onClose }: GroupMemberDialogProps) {
-  const config = readMediaPrivacyConfig(ctx.config.useConfig());
+  const rawConfig = ctx.config.useConfig();
+  const config = useMemo(() => readMediaPrivacyConfig(rawConfig), [rawConfig]);
   const rule = findGroupRule(config.groupRules, groupId);
   const [selectedMode, setSelectedMode] = useState<GroupFilterMode>(rule?.mode ?? 'blacklist');
   const [query, setQuery] = useState('');
+  const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_MEMBERS);
 
   const effectiveMode: GroupFilterMode = rule ? rule.mode : selectedMode;
   const activeMembers: readonly ManagedTarget[] =
@@ -91,27 +97,27 @@ export function GroupMemberDialog({ ctx, groupId, groupName, onClose }: GroupMem
 
   const handleModeChange = (mode: GroupFilterMode) => {
     setSelectedMode(mode);
-    const nextRules = setGroupMode(config.groupRules, { id: groupId, name: groupName }, mode);
-    void ctx.config.update({ groupRules: nextRules }).catch(() => {});
+    void updatePrivacyConfig(ctx, (latest) => ({
+      groupRules: setGroupMode(latest.groupRules, { id: groupId, name: groupName }, mode),
+    }));
   };
 
   const handleToggleMember = (member: { id: string; name: string }) => {
-    const nextRules = toggleGroupMember(
-      config.groupRules,
-      { id: groupId, name: groupName },
-      effectiveMode,
-      member,
-    );
-    void ctx.config.update({ groupRules: nextRules }).catch(() => {});
+    void updatePrivacyConfig(ctx, (latest) => ({
+      groupRules: toggleGroupMember(latest.groupRules, { id: groupId, name: groupName }, effectiveMode, member),
+    }));
   };
 
   const handleClear = () => {
-    const nextRules = clearGroupModeMembers(config.groupRules, groupId, effectiveMode);
-    void ctx.config.update({ groupRules: nextRules }).catch(() => {});
+    void updatePrivacyConfig(ctx, (latest) => ({
+      groupRules: clearGroupModeMembers(latest.groupRules, groupId, effectiveMode),
+    }));
   };
 
   const trimmedQuery = query.trim();
   const canAddManualUin = /^\d{5,15}$/.test(trimmedQuery) && !rows.some((row) => row.id === trimmedQuery);
+  const visibleRows = rows.length > visibleLimit ? rows.slice(0, visibleLimit) : rows;
+  const remainingCount = rows.length - visibleRows.length;
 
   return (
     <Dialog
@@ -158,7 +164,10 @@ export function GroupMemberDialog({ ctx, groupId, groupName, onClose }: GroupMem
 
         <TextField
           value={query}
-          onChange={setQuery}
+          onChange={(value) => {
+            setQuery(value);
+            setVisibleLimit(INITIAL_VISIBLE_MEMBERS);
+          }}
           placeholder="搜索群成员昵称或 QQ 号…"
           className="mp-member-search"
         />
@@ -187,43 +196,56 @@ export function GroupMemberDialog({ ctx, groupId, groupName, onClose }: GroupMem
           ) : rows.length === 0 ? (
             <p className="mp-empty">未找到匹配的群成员</p>
           ) : (
-            <ul className="mp-member-list">
-              {rows.map((item) => {
-                const displayName = item.name || item.id;
-                return (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      role="checkbox"
-                      aria-checked={item.checked}
-                      className={`mp-member-row ${item.checked ? 'is-checked' : ''}`}
-                      onClick={() => handleToggleMember({ id: item.id, name: item.name })}
-                    >
-                      <Avatar
-                        src={userAvatarUrl(item.id)}
-                        name={displayName}
-                        size="sm"
-                        className="mp-member-avatar"
-                      />
-                      <span className="mp-member-label">
-                        <span className="mp-member-name">
-                          {displayName}
-                          {item.isSelf ? '（我）' : ''}
+            <>
+              <ul className="mp-member-list">
+                {visibleRows.map((item) => {
+                  const displayName = item.name || item.id;
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={item.checked}
+                        className={`mp-member-row ${item.checked ? 'is-checked' : ''}`}
+                        onClick={() => handleToggleMember({ id: item.id, name: item.name })}
+                      >
+                        <Avatar
+                          src={userAvatarUrl(item.id)}
+                          name={displayName}
+                          size="sm"
+                          className="mp-member-avatar"
+                        />
+                        <span className="mp-member-label">
+                          <span className="mp-member-name">
+                            {displayName}
+                            {item.isSelf ? '（我）' : ''}
+                          </span>
+                          {item.name && <span className="mp-member-id">{item.id}</span>}
                         </span>
-                        {item.name && <span className="mp-member-id">{item.id}</span>}
-                      </span>
-                      <span className={`mp-check ${item.checked ? 'is-checked' : ''}`} aria-hidden="true">
-                        {item.checked && (
-                          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2.4}>
-                            <path d="M3.5 8.5 6.5 11.5 12.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
-                          </svg>
-                        )}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+                        <span className={`mp-check ${item.checked ? 'is-checked' : ''}`} aria-hidden="true">
+                          {item.checked && (
+                            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2.4}>
+                              <path d="M3.5 8.5 6.5 11.5 12.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
+                            </svg>
+                          )}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {remainingCount > 0 && (
+                <div className="mp-member-more">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onPress={() => setVisibleLimit((prev) => prev + VISIBLE_MEMBERS_STEP)}
+                  >
+                    显示更多（剩余 {remainingCount} 人）
+                  </Button>
+                </div>
+              )}
+            </>
           )}
         </div>
       </Stack>

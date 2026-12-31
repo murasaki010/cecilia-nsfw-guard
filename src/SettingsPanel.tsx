@@ -11,12 +11,12 @@ import {
   isGroupRuleActive,
   MAX_BLUR_STRENGTH,
   MIN_BLUR_STRENGTH,
-  type MediaPrivacyConfig,
   readMediaPrivacyConfig,
   removeGroupMember,
   removeGroupRule,
-  toggleGroupEnabled,
+  setGroupEnabled,
 } from './config.ts';
+import { updatePrivacyConfig } from './config-queue.ts';
 import { groupAvatarUrl, loadContactNameCatalog, resolveGroupName, userAvatarUrl } from './contacts.ts';
 
 function encodeSvgDataUrl(svg: string): string {
@@ -56,13 +56,14 @@ function ruleModeSummary(rule: GroupNsfwRule): string {
   return rule.whitelist.length > 0 ? `白名单 · ${rule.whitelist.length} 人` : '全群模糊';
 }
 
-export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps) {
+export function SettingsPanel({ ctx, config }: SettingsPanelProps) {
   const persisted = useMemo(() => readMediaPrivacyConfig(config), [config]);
   const [draftBlur, setDraftBlur] = useState(persisted.blurStrength);
   const [inputId, setInputId] = useState('');
   const [inputError, setInputError] = useState<string | undefined>();
   const [adding, setAdding] = useState(false);
   const commitTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const pendingBlurRef = useRef<number | undefined>(undefined);
 
   const memberIds = useMemo(() => {
     const ids = new Set<string>();
@@ -93,20 +94,42 @@ export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps)
     setDraftBlur(persisted.blurStrength);
   }, [persisted.blurStrength]);
 
-  useEffect(() => {
-    return () => {
-      if (commitTimerRef.current) clearTimeout(commitTimerRef.current);
-    };
-  }, []);
-
-  const persistPatch = (patch: Partial<MediaPrivacyConfig>) => {
-    void updateConfig(patch).catch(() => {});
+  const flushPendingBlur = () => {
+    if (commitTimerRef.current) {
+      clearTimeout(commitTimerRef.current);
+      commitTimerRef.current = undefined;
+    }
+    const nextBlur = pendingBlurRef.current;
+    if (nextBlur !== undefined) {
+      pendingBlurRef.current = undefined;
+      void updatePrivacyConfig(ctx, () => ({ blurStrength: nextBlur }));
+    }
   };
 
-  const scheduleCommit = (patch: Partial<MediaPrivacyConfig>) => {
+  useEffect(() => {
+    return () => {
+      if (commitTimerRef.current) {
+        clearTimeout(commitTimerRef.current);
+        commitTimerRef.current = undefined;
+      }
+      const nextBlur = pendingBlurRef.current;
+      if (nextBlur !== undefined) {
+        pendingBlurRef.current = undefined;
+        void updatePrivacyConfig(ctx, () => ({ blurStrength: nextBlur }));
+      }
+    };
+  }, [ctx]);
+
+  const scheduleBlurCommit = (nextBlur: number) => {
+    pendingBlurRef.current = nextBlur;
     if (commitTimerRef.current) clearTimeout(commitTimerRef.current);
     commitTimerRef.current = setTimeout(() => {
-      persistPatch(patch);
+      commitTimerRef.current = undefined;
+      const value = pendingBlurRef.current;
+      if (value !== undefined) {
+        pendingBlurRef.current = undefined;
+        void updatePrivacyConfig(ctx, () => ({ blurStrength: value }));
+      }
     }, 120);
   };
 
@@ -127,25 +150,31 @@ export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps)
     setAdding(true);
     try {
       const resolvedName = groupNames?.get(trimmed) ?? (await resolveGroupName(ctx, Number(trimmed)));
-      const { nextRules } = addGroupRule(persisted.groupRules, { id: trimmed, name: resolvedName });
-      persistPatch({ groupRules: nextRules });
+      await updatePrivacyConfig(ctx, (latest) => ({
+        groupRules: addGroupRule(latest.groupRules, { id: trimmed, name: resolvedName }).nextRules,
+      }));
       setInputId('');
     } finally {
       setAdding(false);
     }
   };
 
-  const handleToggleRule = (rule: GroupNsfwRule) => {
-    const { nextRules } = toggleGroupEnabled(persisted.groupRules, { id: rule.id, name: rule.name });
-    persistPatch({ groupRules: nextRules });
+  const handleToggleRule = (ruleId: string, nextEnabled: boolean) => {
+    void updatePrivacyConfig(ctx, (latest) => ({
+      groupRules: setGroupEnabled(latest.groupRules, ruleId, nextEnabled),
+    }));
   };
 
   const handleRemoveRule = (groupId: string) => {
-    persistPatch({ groupRules: removeGroupRule(persisted.groupRules, groupId) });
+    void updatePrivacyConfig(ctx, (latest) => ({
+      groupRules: removeGroupRule(latest.groupRules, groupId),
+    }));
   };
 
   const handleRemoveMember = (groupId: string, mode: GroupFilterMode, memberId: string) => {
-    persistPatch({ groupRules: removeGroupMember(persisted.groupRules, groupId, mode, memberId) });
+    void updatePrivacyConfig(ctx, (latest) => ({
+      groupRules: removeGroupMember(latest.groupRules, groupId, mode, memberId),
+    }));
   };
 
   return (
@@ -186,9 +215,10 @@ export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps)
           onChange={(event) => {
             const next = Number(event.target.value);
             setDraftBlur(next);
-            scheduleCommit({ blurStrength: next });
+            scheduleBlurCommit(next);
           }}
-          onPointerUp={() => persistPatch({ blurStrength: draftBlur })}
+          onPointerUp={flushPendingBlur}
+          onBlur={flushPendingBlur}
         />
       </div>
 
@@ -262,7 +292,7 @@ export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps)
                       <Switch
                         size="sm"
                         isSelected={active}
-                        onChange={() => handleToggleRule(rule)}
+                        onChange={(selected) => handleToggleRule(rule.id, selected)}
                         aria-label={`切换 ${displayName || rule.id} NSFW 防护`}
                       />
                       <Button
