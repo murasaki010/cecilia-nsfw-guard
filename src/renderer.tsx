@@ -1,8 +1,7 @@
 import { defineRendererPlugin, type RendererExtensionContext } from '@acidify/cecilia-plugin-sdk/renderer';
-import { Button, Tooltip, toast } from '@acidify/cecilia-plugin-sdk/ui';
+import { Button, Tooltip } from '@acidify/cecilia-plugin-sdk/ui';
 
 import {
-  formatShortLabel,
   hasTarget,
   isSupportedMediaSegment,
   readMediaPrivacyConfig,
@@ -33,14 +32,13 @@ function GroupNsfwToggle({
     void (async () => {
       try {
         const resolvedName = enabled ? groupName : await resolveGroupName(ctx, Number(groupId), groupName);
-        const { nextList, enabled: nextEnabled } = toggleTarget(config.enabledGroups, {
+        const { nextList } = toggleTarget(config.enabledGroups, {
           id: groupId,
           name: resolvedName,
         });
         await ctx.config.update({ enabledGroups: nextList });
-        toast(nextEnabled ? '已为当前群开启 NSFW 防护' : '已关闭当前群 NSFW 防护');
       } catch {
-        toast.danger('切换 NSFW 防护失败');
+        // Ignore persistence errors silently.
       }
     })();
   };
@@ -87,15 +85,13 @@ function ProfileNsfwButton({
               ...(groupUin !== undefined ? { groupUin } : {}),
               fallbackName: name,
             });
-        const { nextList, enabled: nextEnabled } = toggleTarget(config.enabledUsers, {
+        const { nextList } = toggleTarget(config.enabledUsers, {
           id,
           name: resolvedName,
         });
         await ctx.config.update({ enabledUsers: nextList });
-        const display = formatShortLabel(resolvedName, id);
-        toast(nextEnabled ? `已对「${display}」开启 NSFW 防护` : `已对「${display}」关闭 NSFW 防护`);
       } catch {
-        toast.danger('切换 NSFW 防护失败');
+        // Ignore persistence errors silently.
       }
     })();
   };
@@ -137,15 +133,13 @@ function ContactNsfwButton({
     void (async () => {
       try {
         const resolvedName = enabled ? name : await resolveUserName(ctx, uin, { fallbackName: name });
-        const { nextList, enabled: nextEnabled } = toggleTarget(config.enabledUsers, {
+        const { nextList } = toggleTarget(config.enabledUsers, {
           id,
           name: resolvedName,
         });
         await ctx.config.update({ enabledUsers: nextList });
-        const display = formatShortLabel(resolvedName, id);
-        toast(nextEnabled ? `已对「${display}」开启 NSFW 防护` : `已对「${display}」关闭 NSFW 防护`);
       } catch {
-        toast.danger('切换 NSFW 防护失败');
+        // Ignore persistence errors silently.
       }
     })();
   };
@@ -277,18 +271,15 @@ export default defineRendererPlugin({
         try {
           if (conversation.peer.scene === 'group') {
             const name = await resolveGroupName(ctx, uin, conversation.name);
-            const { nextList, enabled } = toggleTarget(config.enabledGroups, { id, name });
+            const { nextList } = toggleTarget(config.enabledGroups, { id, name });
             await ctx.config.update({ enabledGroups: nextList });
-            toast(enabled ? '已为该群开启 NSFW 防护' : '已关闭该群 NSFW 防护');
           } else {
             const name = await resolveUserName(ctx, uin, { fallbackName: conversation.name });
-            const { nextList, enabled } = toggleTarget(config.enabledUsers, { id, name });
+            const { nextList } = toggleTarget(config.enabledUsers, { id, name });
             await ctx.config.update({ enabledUsers: nextList });
-            const display = formatShortLabel(name, id);
-            toast(enabled ? `已对「${display}」开启 NSFW 防护` : `已对「${display}」关闭 NSFW 防护`);
           }
         } catch {
-          toast.danger('切换 NSFW 防护失败');
+          // Ignore persistence errors silently.
         }
       },
     });
@@ -310,17 +301,18 @@ export default defineRendererPlugin({
         const uin = active.peer.uin;
         const id = String(uin);
         const current = readMediaPrivacyConfig(ctx.config.get());
-        if (active.peer.scene === 'group') {
-          const name = await resolveGroupName(ctx, uin, active.conversation.name);
-          const { nextList, enabled } = toggleTarget(current.enabledGroups, { id, name });
-          await ctx.config.update({ enabledGroups: nextList });
-          toast(enabled ? '已为当前群开启 NSFW 防护' : '已关闭当前群 NSFW 防护');
-        } else if (active.peer.scene === 'friend') {
-          const name = await resolveUserName(ctx, uin, { fallbackName: active.conversation.name });
-          const { nextList, enabled } = toggleTarget(current.enabledUsers, { id, name });
-          await ctx.config.update({ enabledUsers: nextList });
-          const display = formatShortLabel(name, id);
-          toast(enabled ? `已对「${display}」开启 NSFW 防护` : `已对「${display}」关闭 NSFW 防护`);
+        try {
+          if (active.peer.scene === 'group') {
+            const name = await resolveGroupName(ctx, uin, active.conversation.name);
+            const { nextList } = toggleTarget(current.enabledGroups, { id, name });
+            await ctx.config.update({ enabledGroups: nextList });
+          } else if (active.peer.scene === 'friend') {
+            const name = await resolveUserName(ctx, uin, { fallbackName: active.conversation.name });
+            const { nextList } = toggleTarget(current.enabledUsers, { id, name });
+            await ctx.config.update({ enabledUsers: nextList });
+          }
+        } catch {
+          // Ignore persistence errors silently.
         }
       },
     });

@@ -1,5 +1,5 @@
 import type { RendererExtensionContext } from '@acidify/cecilia-plugin-sdk/renderer';
-import { Button, Separator, Stack, TextField, toast } from '@acidify/cecilia-plugin-sdk/ui';
+import { Button, Separator, Stack, TextField } from '@acidify/cecilia-plugin-sdk/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 
@@ -51,6 +51,7 @@ export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps)
   const [draftBlur, setDraftBlur] = useState(persisted.blurStrength);
   const [activeTab, setActiveTab] = useState<ManageTab>('groups');
   const [inputId, setInputId] = useState('');
+  const [inputError, setInputError] = useState<string | undefined>();
   const [adding, setAdding] = useState(false);
   const commitTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -110,9 +111,7 @@ export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps)
   }, [groupNames, userNames, persisted.enabledGroups, persisted.enabledUsers, updateConfig]);
 
   const persistPatch = (patch: Partial<MediaPrivacyConfig>) => {
-    void updateConfig(patch).catch(() => {
-      toast.danger('保存插件设置失败');
-    });
+    void updateConfig(patch).catch(() => {});
   };
 
   const scheduleCommit = (patch: Partial<MediaPrivacyConfig>) => {
@@ -135,9 +134,10 @@ export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps)
     const trimmed = inputId.trim();
     if (!trimmed || adding) return;
     if (!/^\d{5,15}$/.test(trimmed)) {
-      toast.danger(isGroups ? '请输入正确的 QQ 群号' : '请输入正确的 QQ 号');
+      setInputError(isGroups ? '请输入正确的 QQ 群号' : '请输入正确的 QQ 号');
       return;
     }
+    setInputError(undefined);
     setAdding(true);
     try {
       const uin = Number(trimmed);
@@ -150,7 +150,6 @@ export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps)
 
       const { nextList, added } = addTarget(currentList, { id: trimmed, name: resolvedName });
       if (!added) {
-        toast(isGroups ? '该群聊已在列表中' : '该用户已在列表中');
         setInputId('');
         return;
       }
@@ -225,6 +224,7 @@ export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps)
               onClick={() => {
                 setActiveTab('groups');
                 setInputId('');
+                setInputError(undefined);
               }}
             >
               群聊 ({persisted.enabledGroups.length})
@@ -237,6 +237,7 @@ export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps)
               onClick={() => {
                 setActiveTab('users');
                 setInputId('');
+                setInputError(undefined);
               }}
             >
               用户 ({persisted.enabledUsers.length})
@@ -247,8 +248,13 @@ export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps)
         <div className="mp-add-row">
           <TextField
             value={inputId}
-            onChange={setInputId}
+            onChange={(value) => {
+              setInputId(value);
+              if (inputError) setInputError(undefined);
+            }}
             placeholder={isGroups ? '输入群号添加…' : '输入 QQ 号添加…'}
+            isInvalid={Boolean(inputError)}
+            errorMessage={inputError}
             monospace
             className="mp-add-input"
             onKeyDown={(event) => {
