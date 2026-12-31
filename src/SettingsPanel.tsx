@@ -273,7 +273,7 @@ export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps)
           <p className="mp-empty">
             {isGroups
               ? '暂未开启任何群聊，可在群聊右上角点击图标或在会话列表右键开启'
-              : '暂未开启任何用户，可在消息或好友会话上右键选择开启'}
+              : '暂未开启任何用户，可点击对方头像卡片选择「NSFW 开启」'}
           </p>
         ) : (
           <ul className="mp-target-list">

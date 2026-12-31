@@ -5,7 +5,7 @@ A Gaussian blur privacy plugin for [Cecilia](https://github.com/Wesley-Young/Cec
 ## Features
 
 - **Per-group toggle**: Click the shield icon in any group chat header (or press `⌘⇧N` / `Ctrl+Shift+N`) to toggle NSFW blur for that group.
-- **Per-user toggle**: Right-click any incoming message, image, or conversation in the sidebar to toggle NSFW blur for a specific person across both group and private chats.
+- **Per-user toggle**: Click any user's avatar to open their profile card (or open their contact details / right-click their conversation) and toggle **NSFW 开启 / NSFW 关闭** across both group and private chats.
 - **Hover to preview**: Media thumbnails (images, stickers, and video covers) blur smoothly with Gaussian blur and reveal on hover.
 - **Settings panel**:
   - Live side-by-side preview comparing the original and blurred image.

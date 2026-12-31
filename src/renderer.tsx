@@ -1,4 +1,3 @@
-import type { Friend, GroupMember } from '@acidify/cecilia-plugin-sdk/model';
 import { defineRendererPlugin, type RendererExtensionContext } from '@acidify/cecilia-plugin-sdk/renderer';
 import { Button, Tooltip, toast } from '@acidify/cecilia-plugin-sdk/ui';
 
@@ -11,7 +10,7 @@ import {
   resolveSenderId,
   toggleTarget,
 } from './config.ts';
-import { friendDisplayName, memberDisplayName, resolveGroupName, resolveUserName } from './contacts.ts';
+import { resolveGroupName, resolveUserName } from './contacts.ts';
 import { ShieldAlertIcon, ShieldIcon } from './icons.tsx';
 import { MediaPrivacyBox } from './MediaPrivacyBox.tsx';
 import { SettingsPanel } from './SettingsPanel.tsx';
@@ -28,7 +27,7 @@ function GroupNsfwToggle({
 }) {
   const config = readMediaPrivacyConfig(ctx.config.useConfig());
   const enabled = hasTarget(config.enabledGroups, groupId);
-  const label = enabled ? '关闭当前群 NSFW 防护' : '开启当前群 NSFW 防护';
+  const label = enabled ? 'NSFW 关闭' : 'NSFW 开启';
 
   const handleToggle = () => {
     void (async () => {
@@ -63,60 +62,109 @@ function GroupNsfwToggle({
   );
 }
 
+function ProfileNsfwButton({
+  ctx,
+  uin,
+  name,
+  groupUin,
+}: {
+  ctx: RendererExtensionContext;
+  uin: number;
+  name: string;
+  groupUin?: number;
+}) {
+  const config = readMediaPrivacyConfig(ctx.config.useConfig());
+  const id = String(uin);
+  const enabled = hasTarget(config.enabledUsers, id);
+  const label = enabled ? 'NSFW 关闭' : 'NSFW 开启';
+
+  const handleToggle = () => {
+    void (async () => {
+      try {
+        const resolvedName = enabled
+          ? name
+          : await resolveUserName(ctx, uin, {
+              ...(groupUin !== undefined ? { groupUin } : {}),
+              fallbackName: name,
+            });
+        const { nextList, enabled: nextEnabled } = toggleTarget(config.enabledUsers, {
+          id,
+          name: resolvedName,
+        });
+        await ctx.config.update({ enabledUsers: nextList });
+        const display = formatShortLabel(resolvedName, id);
+        toast(nextEnabled ? `已对「${display}」开启 NSFW 防护` : `已对「${display}」关闭 NSFW 防护`);
+      } catch {
+        toast.danger('切换 NSFW 防护失败');
+      }
+    })();
+  };
+
+  return (
+    <div className="mp-profile-section">
+      <button
+        type="button"
+        className={`mp-profile-action ${enabled ? 'is-nsfw' : ''}`}
+        aria-pressed={enabled}
+        onClick={handleToggle}
+      >
+        <span className="mp-profile-action-left">
+          <span className="mp-profile-action-icon" aria-hidden="true">
+            {enabled ? <ShieldAlertIcon className="mp-menu-icon" /> : <ShieldIcon className="mp-menu-icon" />}
+          </span>
+          <span className="mp-profile-action-label">{label}</span>
+        </span>
+      </button>
+    </div>
+  );
+}
+
+function ContactNsfwButton({
+  ctx,
+  uin,
+  name,
+}: {
+  ctx: RendererExtensionContext;
+  uin: number;
+  name: string;
+}) {
+  const config = readMediaPrivacyConfig(ctx.config.useConfig());
+  const id = String(uin);
+  const enabled = hasTarget(config.enabledUsers, id);
+  const label = enabled ? 'NSFW 关闭' : 'NSFW 开启';
+
+  const handleToggle = () => {
+    void (async () => {
+      try {
+        const resolvedName = enabled ? name : await resolveUserName(ctx, uin, { fallbackName: name });
+        const { nextList, enabled: nextEnabled } = toggleTarget(config.enabledUsers, {
+          id,
+          name: resolvedName,
+        });
+        await ctx.config.update({ enabledUsers: nextList });
+        const display = formatShortLabel(resolvedName, id);
+        toast(nextEnabled ? `已对「${display}」开启 NSFW 防护` : `已对「${display}」关闭 NSFW 防护`);
+      } catch {
+        toast.danger('切换 NSFW 防护失败');
+      }
+    })();
+  };
+
+  return (
+    <Button
+      variant={enabled ? 'danger-soft' : 'secondary'}
+      aria-pressed={enabled}
+      onPress={handleToggle}
+      className="mp-contact-btn"
+    >
+      {enabled ? <ShieldAlertIcon className="mp-menu-icon" /> : <ShieldIcon className="mp-menu-icon" />}
+      <span>{label}</span>
+    </Button>
+  );
+}
+
 export default defineRendererPlugin({
   activate(ctx) {
-    // Lightweight in-memory nickname cache so synchronous context menu labels show nicknames right away.
-    const cachedUserNames = new Map<string, string>();
-    let disposed = false;
-
-    const warmFriends = () => {
-      void ctx.contacts
-        .listFriends()
-        .then((friends: Friend[]) => {
-          if (disposed) return;
-          for (const friend of friends) {
-            const label = friendDisplayName(friend);
-            if (label) cachedUserNames.set(String(friend.uin), label);
-          }
-        })
-        .catch(() => {});
-    };
-
-    const warmGroupMembers = (groupUin: number) => {
-      void ctx.contacts
-        .getGroupMembers(groupUin)
-        .then((members: GroupMember[]) => {
-          if (disposed) return;
-          for (const member of members) {
-            const label = memberDisplayName(member);
-            if (label) cachedUserNames.set(String(member.uin), label);
-          }
-        })
-        .catch(() => {});
-    };
-
-    warmFriends();
-    const initialChat = ctx.workspace.getActiveChat();
-    if (initialChat?.peer.scene === 'group') warmGroupMembers(initialChat.peer.uin);
-
-    ctx.workspace.onActiveChatChange((chat) => {
-      if (chat?.peer.scene === 'group') warmGroupMembers(chat.peer.uin);
-    });
-
-    ctx.events.on('account:changed', (account) => {
-      cachedUserNames.clear();
-      if (account.online) {
-        warmFriends();
-        const active = ctx.workspace.getActiveChat();
-        if (active?.peer.scene === 'group') warmGroupMembers(active.peer.uin);
-      }
-    });
-
-    ctx.subscriptions.add(() => {
-      disposed = true;
-      cachedUserNames.clear();
-    });
-
     ctx.messages.registerStandaloneRenderer({
       id: 'media-privacy-standalone',
       segmentType: '*',
@@ -172,52 +220,30 @@ export default defineRendererPlugin({
       ),
     });
 
-    // Right-click a message/image to toggle NSFW mode for its sender
-    ctx.menus.register('menu.message', {
-      id: 'toggle-sender-nsfw',
-      group: 'nsfw-privacy',
-      priority: 30,
-      when: ({ message }) => Boolean(message && !message.outgoing && message.sender?.uin),
-      label: ({ message }) => {
-        if (!message?.sender?.uin) return '开启 NSFW 模式';
-        const config = readMediaPrivacyConfig(ctx.config.get());
-        const id = String(message.sender.uin);
-        const savedName = config.enabledUsers.find((entry) => entry.id === id)?.name;
-        const bestName = message.sender.name?.trim() || cachedUserNames.get(id) || savedName;
-        const name = formatShortLabel(bestName, id);
-        return hasTarget(config.enabledUsers, id)
-          ? `对「${name}」关闭 NSFW 模式`
-          : `对「${name}」开启 NSFW 模式`;
+    // Avatar profile card toggle (friend, group member, or user)
+    ctx.slots.register('profile.card.sections', {
+      id: 'profile-nsfw-toggle',
+      priority: 60,
+      when: ({ uin }) => {
+        const selfUin = ctx.account.getSelf()?.uin;
+        return uin > 0 && uin !== selfUin;
       },
-      icon: ({ message }) => {
-        const config = readMediaPrivacyConfig(ctx.config.get());
-        const id = message?.sender?.uin ? String(message.sender.uin) : undefined;
-        return hasTarget(config.enabledUsers, id) ? (
-          <ShieldAlertIcon className="mp-menu-icon" />
-        ) : (
-          <ShieldIcon className="mp-menu-icon" />
-        );
-      },
-      onAction: async ({ message }) => {
-        if (!message?.sender?.uin) return;
-        const uin = message.sender.uin;
-        const id = String(uin);
-        const config = readMediaPrivacyConfig(ctx.config.get());
-        const groupUin = message.peer.scene === 'group' ? message.peer.uin : undefined;
-        const name = await resolveUserName(ctx, uin, {
-          ...(groupUin !== undefined ? { groupUin } : {}),
-          fallbackName: message.sender.name || cachedUserNames.get(id),
-        });
-        if (name) cachedUserNames.set(id, name);
-        const { nextList, enabled } = toggleTarget(config.enabledUsers, { id, name });
-        try {
-          await ctx.config.update({ enabledUsers: nextList });
-          const display = formatShortLabel(name, id);
-          toast(enabled ? `已对「${display}」开启 NSFW 模式` : `已对「${display}」关闭 NSFW 模式`);
-        } catch {
-          toast.danger('切换 NSFW 模式失败');
-        }
-      },
+      render: ({ uin, name, groupUin }) => (
+        <ProfileNsfwButton
+          ctx={ctx}
+          uin={uin}
+          name={name}
+          {...(groupUin !== undefined ? { groupUin } : {})}
+        />
+      ),
+    });
+
+    // Friend detail page action button
+    ctx.slots.register('contact.detail.actions', {
+      id: 'contact-nsfw-toggle',
+      priority: 60,
+      when: ({ friend }) => friend.uin > 0 && friend.uin !== ctx.account.getSelf()?.uin,
+      render: ({ friend, name }) => <ContactNsfwButton ctx={ctx} uin={friend.uin} name={name} />,
     });
 
     // Right-click a friend or group conversation in the sidebar
@@ -229,10 +255,11 @@ export default defineRendererPlugin({
       label: ({ conversation }) => {
         const config = readMediaPrivacyConfig(ctx.config.get());
         const id = String(conversation.peer.uin);
-        if (conversation.peer.scene === 'group') {
-          return hasTarget(config.enabledGroups, id) ? '对本群关闭 NSFW 模式' : '对本群开启 NSFW 模式';
-        }
-        return hasTarget(config.enabledUsers, id) ? '对其关闭 NSFW 模式' : '对其开启 NSFW 模式';
+        const active =
+          conversation.peer.scene === 'group'
+            ? hasTarget(config.enabledGroups, id)
+            : hasTarget(config.enabledUsers, id);
+        return active ? 'NSFW 关闭' : 'NSFW 开启';
       },
       icon: ({ conversation }) => {
         const config = readMediaPrivacyConfig(ctx.config.get());
@@ -252,16 +279,16 @@ export default defineRendererPlugin({
             const name = await resolveGroupName(ctx, uin, conversation.name);
             const { nextList, enabled } = toggleTarget(config.enabledGroups, { id, name });
             await ctx.config.update({ enabledGroups: nextList });
-            toast(enabled ? '已为该群开启 NSFW 模式' : '已关闭该群 NSFW 模式');
+            toast(enabled ? '已为该群开启 NSFW 防护' : '已关闭该群 NSFW 防护');
           } else {
             const name = await resolveUserName(ctx, uin, { fallbackName: conversation.name });
-            if (name) cachedUserNames.set(id, name);
             const { nextList, enabled } = toggleTarget(config.enabledUsers, { id, name });
             await ctx.config.update({ enabledUsers: nextList });
-            toast(enabled ? '已对其开启 NSFW 模式' : '已对其关闭 NSFW 模式');
+            const display = formatShortLabel(name, id);
+            toast(enabled ? `已对「${display}」开启 NSFW 防护` : `已对「${display}」关闭 NSFW 防护`);
           }
         } catch {
-          toast.danger('切换 NSFW 模式失败');
+          toast.danger('切换 NSFW 防护失败');
         }
       },
     });
@@ -290,10 +317,10 @@ export default defineRendererPlugin({
           toast(enabled ? '已为当前群开启 NSFW 防护' : '已关闭当前群 NSFW 防护');
         } else if (active.peer.scene === 'friend') {
           const name = await resolveUserName(ctx, uin, { fallbackName: active.conversation.name });
-          if (name) cachedUserNames.set(id, name);
           const { nextList, enabled } = toggleTarget(current.enabledUsers, { id, name });
           await ctx.config.update({ enabledUsers: nextList });
-          toast(enabled ? '已对当前好友开启 NSFW 防护' : '已关闭当前好友 NSFW 防护');
+          const display = formatShortLabel(name, id);
+          toast(enabled ? `已对「${display}」开启 NSFW 防护` : `已对「${display}」关闭 NSFW 防护`);
         }
       },
     });
