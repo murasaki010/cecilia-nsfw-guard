@@ -1,15 +1,18 @@
 import { defineRendererPlugin, type RendererExtensionContext } from '@acidify/cecilia-plugin-sdk/renderer';
 import { Button, Tooltip } from '@acidify/cecilia-plugin-sdk/ui';
+import type { MouseEvent } from 'react';
 
 import {
-  hasTarget,
+  findGroupRule,
+  isGroupRuleActive,
   isSupportedMediaSegment,
   readMediaPrivacyConfig,
   resolveGroupId,
   resolveSenderId,
-  toggleTarget,
+  toggleGroupEnabled,
 } from './config.ts';
-import { resolveGroupName, resolveUserName } from './contacts.ts';
+import { resolveGroupName } from './contacts.ts';
+import { GroupMemberDialog } from './GroupMemberDialog.tsx';
 import { ShieldAlertIcon, ShieldIcon } from './icons.tsx';
 import { MediaPrivacyBox } from './MediaPrivacyBox.tsx';
 import { SettingsPanel } from './SettingsPanel.tsx';
@@ -25,135 +28,56 @@ function GroupNsfwToggle({
   groupName: string;
 }) {
   const config = readMediaPrivacyConfig(ctx.config.useConfig());
-  const enabled = hasTarget(config.enabledGroups, groupId);
-  const label = enabled ? 'NSFW 关闭' : 'NSFW 开启';
+  const rule = findGroupRule(config.groupRules, groupId);
+  const active = isGroupRuleActive(rule);
+
+  const statusDetail = !active
+    ? 'NSFW 开启（右键管理成员）'
+    : rule?.mode === 'blacklist'
+      ? `NSFW 关闭 · 黑名单 ${rule.blacklist.length} 人（右键管理）`
+      : rule && rule.whitelist.length > 0
+        ? `NSFW 关闭 · 白名单 ${rule.whitelist.length} 人（右键管理）`
+        : 'NSFW 关闭（右键管理成员）';
 
   const handleToggle = () => {
     void (async () => {
       try {
-        const resolvedName = enabled ? groupName : await resolveGroupName(ctx, Number(groupId), groupName);
-        const { nextList } = toggleTarget(config.enabledGroups, {
+        const resolvedName = active ? groupName : await resolveGroupName(ctx, Number(groupId), groupName);
+        const { nextRules } = toggleGroupEnabled(config.groupRules, {
           id: groupId,
           name: resolvedName,
         });
-        await ctx.config.update({ enabledGroups: nextList });
+        await ctx.config.update({ groupRules: nextRules });
       } catch {
         // Ignore persistence errors silently.
       }
     })();
   };
 
+  const handleContextMenu = (event: MouseEvent<HTMLSpanElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    ctx.overlays.open(`group-members:${groupId}`, ({ close }) => (
+      <GroupMemberDialog ctx={ctx} groupId={groupId} groupName={groupName} onClose={close} />
+    ));
+  };
+
   return (
-    <Tooltip content={label} placement="bottom">
-      <Button
-        isIconOnly
-        size="sm"
-        variant={enabled ? 'danger-soft' : 'ghost'}
-        aria-pressed={enabled}
-        aria-label={label}
-        onPress={handleToggle}
-        className={`mp-header-btn ${enabled ? 'is-nsfw' : ''}`}
-      >
-        {enabled ? <ShieldAlertIcon className="mp-header-icon" /> : <ShieldIcon className="mp-header-icon" />}
-      </Button>
+    <Tooltip content={statusDetail} placement="bottom">
+      <span className="mp-header-trigger" onContextMenu={handleContextMenu}>
+        <Button
+          isIconOnly
+          size="sm"
+          variant={active ? 'danger-soft' : 'ghost'}
+          aria-pressed={active}
+          aria-label={active ? 'NSFW 关闭' : 'NSFW 开启'}
+          onPress={handleToggle}
+          className={`mp-header-btn ${active ? 'is-nsfw' : ''}`}
+        >
+          {active ? <ShieldAlertIcon className="mp-header-icon" /> : <ShieldIcon className="mp-header-icon" />}
+        </Button>
+      </span>
     </Tooltip>
-  );
-}
-
-function ProfileNsfwButton({
-  ctx,
-  uin,
-  name,
-  groupUin,
-}: {
-  ctx: RendererExtensionContext;
-  uin: number;
-  name: string;
-  groupUin?: number;
-}) {
-  const config = readMediaPrivacyConfig(ctx.config.useConfig());
-  const id = String(uin);
-  const enabled = hasTarget(config.enabledUsers, id);
-  const label = enabled ? 'NSFW 关闭' : 'NSFW 开启';
-
-  const handleToggle = () => {
-    void (async () => {
-      try {
-        const resolvedName = enabled
-          ? name
-          : await resolveUserName(ctx, uin, {
-              ...(groupUin !== undefined ? { groupUin } : {}),
-              fallbackName: name,
-            });
-        const { nextList } = toggleTarget(config.enabledUsers, {
-          id,
-          name: resolvedName,
-        });
-        await ctx.config.update({ enabledUsers: nextList });
-      } catch {
-        // Ignore persistence errors silently.
-      }
-    })();
-  };
-
-  return (
-    <div className="mp-profile-section">
-      <button
-        type="button"
-        className={`mp-profile-action ${enabled ? 'is-nsfw' : ''}`}
-        aria-pressed={enabled}
-        onClick={handleToggle}
-      >
-        <span className="mp-profile-action-left">
-          <span className="mp-profile-action-icon" aria-hidden="true">
-            {enabled ? <ShieldAlertIcon className="mp-menu-icon" /> : <ShieldIcon className="mp-menu-icon" />}
-          </span>
-          <span className="mp-profile-action-label">{label}</span>
-        </span>
-      </button>
-    </div>
-  );
-}
-
-function ContactNsfwButton({
-  ctx,
-  uin,
-  name,
-}: {
-  ctx: RendererExtensionContext;
-  uin: number;
-  name: string;
-}) {
-  const config = readMediaPrivacyConfig(ctx.config.useConfig());
-  const id = String(uin);
-  const enabled = hasTarget(config.enabledUsers, id);
-  const label = enabled ? 'NSFW 关闭' : 'NSFW 开启';
-
-  const handleToggle = () => {
-    void (async () => {
-      try {
-        const resolvedName = enabled ? name : await resolveUserName(ctx, uin, { fallbackName: name });
-        const { nextList } = toggleTarget(config.enabledUsers, {
-          id,
-          name: resolvedName,
-        });
-        await ctx.config.update({ enabledUsers: nextList });
-      } catch {
-        // Ignore persistence errors silently.
-      }
-    })();
-  };
-
-  return (
-    <Button
-      variant={enabled ? 'danger-soft' : 'secondary'}
-      aria-pressed={enabled}
-      onPress={handleToggle}
-      className="mp-contact-btn"
-    >
-      {enabled ? <ShieldAlertIcon className="mp-menu-icon" /> : <ShieldIcon className="mp-menu-icon" />}
-      <span>{label}</span>
-    </Button>
   );
 }
 
@@ -170,7 +94,7 @@ export default defineRendererPlugin({
           <MediaPrivacyBox
             ctx={ctx}
             groupId={resolveGroupId(message, fileContext, undefined, activePeer)}
-            senderId={resolveSenderId(message, fileContext, undefined, activePeer)}
+            senderId={resolveSenderId(message)}
             renderDefault={renderDefault}
           />
         );
@@ -188,7 +112,7 @@ export default defineRendererPlugin({
           <MediaPrivacyBox
             ctx={ctx}
             groupId={resolveGroupId(message, fileContext, peer, activePeer)}
-            senderId={resolveSenderId(message, fileContext, peer, activePeer)}
+            senderId={resolveSenderId(message)}
             inline
             renderDefault={renderDefault}
           />
@@ -200,7 +124,7 @@ export default defineRendererPlugin({
       <SettingsPanel ctx={ctx} config={config} updateConfig={updateConfig} />
     ));
 
-    // Group chat header icon toggle
+    // Group chat header shield icon: left-click toggles NSFW, right-click opens whitelist/blacklist member dialog.
     ctx.slots.register('chat.header.actions', {
       id: 'group-nsfw-toggle',
       priority: 40,
@@ -214,103 +138,58 @@ export default defineRendererPlugin({
       ),
     });
 
-    // Avatar profile card toggle (friend, group member, or user)
-    ctx.slots.register('profile.card.sections', {
-      id: 'profile-nsfw-toggle',
-      priority: 60,
-      when: ({ uin }) => {
-        const selfUin = ctx.account.getSelf()?.uin;
-        return uin > 0 && uin !== selfUin;
-      },
-      render: ({ uin, name, groupUin }) => (
-        <ProfileNsfwButton
-          ctx={ctx}
-          uin={uin}
-          name={name}
-          {...(groupUin !== undefined ? { groupUin } : {})}
-        />
-      ),
-    });
-
-    // Friend detail page action button
-    ctx.slots.register('contact.detail.actions', {
-      id: 'contact-nsfw-toggle',
-      priority: 60,
-      when: ({ friend }) => friend.uin > 0 && friend.uin !== ctx.account.getSelf()?.uin,
-      render: ({ friend, name }) => <ContactNsfwButton ctx={ctx} uin={friend.uin} name={name} />,
-    });
-
-    // Right-click a friend or group conversation in the sidebar
+    // Right-click a group conversation in the sidebar
     ctx.menus.register('menu.conversation', {
-      id: 'toggle-conversation-nsfw',
+      id: 'toggle-group-nsfw',
       group: 'nsfw-privacy',
       priority: 30,
-      when: ({ conversation }) => conversation.peer.scene === 'friend' || conversation.peer.scene === 'group',
+      when: ({ conversation }) => conversation.peer.scene === 'group',
       label: ({ conversation }) => {
         const config = readMediaPrivacyConfig(ctx.config.get());
-        const id = String(conversation.peer.uin);
-        const active =
-          conversation.peer.scene === 'group'
-            ? hasTarget(config.enabledGroups, id)
-            : hasTarget(config.enabledUsers, id);
-        return active ? 'NSFW 关闭' : 'NSFW 开启';
+        const rule = findGroupRule(config.groupRules, String(conversation.peer.uin));
+        return isGroupRuleActive(rule) ? 'NSFW 关闭' : 'NSFW 开启';
       },
       icon: ({ conversation }) => {
         const config = readMediaPrivacyConfig(ctx.config.get());
-        const id = String(conversation.peer.uin);
-        const active =
-          conversation.peer.scene === 'group'
-            ? hasTarget(config.enabledGroups, id)
-            : hasTarget(config.enabledUsers, id);
-        return active ? <ShieldAlertIcon className="mp-menu-icon" /> : <ShieldIcon className="mp-menu-icon" />;
+        const rule = findGroupRule(config.groupRules, String(conversation.peer.uin));
+        return isGroupRuleActive(rule) ? (
+          <ShieldAlertIcon className="mp-menu-icon" />
+        ) : (
+          <ShieldIcon className="mp-menu-icon" />
+        );
       },
       onAction: async ({ conversation }) => {
         const uin = conversation.peer.uin;
         const id = String(uin);
         const config = readMediaPrivacyConfig(ctx.config.get());
         try {
-          if (conversation.peer.scene === 'group') {
-            const name = await resolveGroupName(ctx, uin, conversation.name);
-            const { nextList } = toggleTarget(config.enabledGroups, { id, name });
-            await ctx.config.update({ enabledGroups: nextList });
-          } else {
-            const name = await resolveUserName(ctx, uin, { fallbackName: conversation.name });
-            const { nextList } = toggleTarget(config.enabledUsers, { id, name });
-            await ctx.config.update({ enabledUsers: nextList });
-          }
+          const name = await resolveGroupName(ctx, uin, conversation.name);
+          const { nextRules } = toggleGroupEnabled(config.groupRules, { id, name });
+          await ctx.config.update({ groupRules: nextRules });
         } catch {
           // Ignore persistence errors silently.
         }
       },
     });
 
-    // Keyboard shortcut to toggle NSFW for the active conversation
+    // Keyboard shortcut to toggle NSFW for the active group chat
     ctx.commands.register({
       id: 'nsfw-guard.toggle-active-nsfw',
-      title: '切换当前会话 NSFW 防护',
+      title: '切换当前群 NSFW 防护',
       category: 'NSFW 防护',
-      description: '为当前打开的群聊或好友开启/关闭 NSFW 防护',
+      description: '为当前打开的群聊开启或关闭 NSFW 防护',
       defaultShortcut: 'Mod+Shift+N',
-      when: () => {
-        const scene = ctx.workspace.getActiveChat()?.peer.scene;
-        return scene === 'group' || scene === 'friend';
-      },
+      when: () => ctx.workspace.getActiveChat()?.peer.scene === 'group',
       run: async () => {
         const active = ctx.workspace.getActiveChat();
-        if (!active) return;
+        if (!active || active.peer.scene !== 'group') return;
         const uin = active.peer.uin;
         const id = String(uin);
         const current = readMediaPrivacyConfig(ctx.config.get());
         try {
-          if (active.peer.scene === 'group') {
-            const name = await resolveGroupName(ctx, uin, active.conversation.name);
-            const { nextList } = toggleTarget(current.enabledGroups, { id, name });
-            await ctx.config.update({ enabledGroups: nextList });
-          } else if (active.peer.scene === 'friend') {
-            const name = await resolveUserName(ctx, uin, { fallbackName: active.conversation.name });
-            const { nextList } = toggleTarget(current.enabledUsers, { id, name });
-            await ctx.config.update({ enabledUsers: nextList });
-          }
+          const name = await resolveGroupName(ctx, uin, active.conversation.name);
+          const { nextRules } = toggleGroupEnabled(current.groupRules, { id, name });
+          await ctx.config.update({ groupRules: nextRules });
         } catch {
           // Ignore persistence errors silently.
         }

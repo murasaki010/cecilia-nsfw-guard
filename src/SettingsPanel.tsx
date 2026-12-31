@@ -1,19 +1,23 @@
 import type { RendererExtensionContext } from '@acidify/cecilia-plugin-sdk/renderer';
-import { Button, Separator, Stack, TextField } from '@acidify/cecilia-plugin-sdk/ui';
+import { Button, Separator, Stack, Switch, TextField } from '@acidify/cecilia-plugin-sdk/ui';
 import { useQuery } from '@tanstack/react-query';
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
-  addTarget,
+  addGroupRule,
   computeBlurVisuals,
+  type GroupFilterMode,
+  type GroupNsfwRule,
+  isGroupRuleActive,
   MAX_BLUR_STRENGTH,
   MIN_BLUR_STRENGTH,
-  type ManagedTarget,
   type MediaPrivacyConfig,
   readMediaPrivacyConfig,
-  removeTarget,
+  removeGroupMember,
+  removeGroupRule,
+  toggleGroupEnabled,
 } from './config.ts';
-import { loadContactNameCatalog, resolveGroupName, resolveUserName } from './contacts.ts';
+import { loadContactNameCatalog, resolveGroupName } from './contacts.ts';
 
 function encodeSvgDataUrl(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -38,32 +42,46 @@ const PREVIEW_IMAGE_SRC = encodeSvgDataUrl(
   </svg>`,
 );
 
-type ManageTab = 'groups' | 'users';
-
 export interface SettingsPanelProps {
   ctx: RendererExtensionContext;
   config: Record<string, unknown>;
   updateConfig: (patch: Record<string, unknown>) => Promise<void>;
 }
 
+function ruleModeSummary(rule: GroupNsfwRule): string {
+  if (!rule.enabled) return '已暂停';
+  if (rule.mode === 'blacklist') {
+    return rule.blacklist.length > 0 ? `黑名单 · 仅模糊 ${rule.blacklist.length} 人` : '黑名单 · 未选择成员';
+  }
+  return rule.whitelist.length > 0 ? `白名单 · 豁免 ${rule.whitelist.length} 人` : '全群模糊';
+}
+
 export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps) {
   const persisted = readMediaPrivacyConfig(config);
   const [draftBlur, setDraftBlur] = useState(persisted.blurStrength);
-  const [activeTab, setActiveTab] = useState<ManageTab>('groups');
   const [inputId, setInputId] = useState('');
   const [inputError, setInputError] = useState<string | undefined>();
   const [adding, setAdding] = useState(false);
   const commitTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const userIdsKey = persisted.enabledUsers.map((item) => item.id).join(',');
-  const groupIdsKey = persisted.enabledGroups.map((item) => item.id).join(',');
+  const memberIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const rule of persisted.groupRules) {
+      for (const m of rule.whitelist) ids.add(m.id);
+      for (const m of rule.blacklist) ids.add(m.id);
+    }
+    return [...ids];
+  }, [persisted.groupRules]);
+
+  const groupIdsKey = persisted.groupRules.map((rule) => rule.id).join(',');
+  const memberIdsKey = memberIds.join(',');
 
   const catalogQuery = useQuery({
-    queryKey: ['ext', ctx.id, 'contact-names', groupIdsKey, userIdsKey],
+    queryKey: ['ext', ctx.id, 'contact-names', groupIdsKey, memberIdsKey],
     queryFn: () =>
       loadContactNameCatalog(ctx, {
-        unresolvedUserIds: persisted.enabledUsers.map((item) => item.id),
-        preferredGroupIds: persisted.enabledGroups.map((item) => item.id),
+        unresolvedUserIds: memberIds,
+        preferredGroupIds: persisted.groupRules.map((rule) => rule.id),
       }),
     staleTime: 30_000,
   });
@@ -81,34 +99,39 @@ export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps)
     };
   }, []);
 
-  // Backfill empty stored names once contacts resolve so nicknames remain visible even when offline.
+  // Backfill resolved group and member nicknames so they remain readable offline.
   useEffect(() => {
     if (!groupNames || !userNames) return;
-    let groupsChanged = false;
-    const nextGroups = persisted.enabledGroups.map((item) => {
-      const live = groupNames.get(item.id);
-      if (live && live !== item.name) {
-        groupsChanged = true;
-        return { ...item, name: live };
+    let changed = false;
+    const nextRules = persisted.groupRules.map((rule) => {
+      let ruleChanged = false;
+      const liveGroup = groupNames.get(rule.id);
+      const nextName = liveGroup && liveGroup !== rule.name ? liveGroup : rule.name;
+      if (nextName !== rule.name) ruleChanged = true;
+
+      const updateMembers = (list: GroupNsfwRule['whitelist']) =>
+        list.map((member) => {
+          const live = userNames.get(member.id);
+          if (live && live !== member.name) {
+            ruleChanged = true;
+            return { ...member, name: live };
+          }
+          return member;
+        });
+
+      const nextWhitelist = updateMembers(rule.whitelist);
+      const nextBlacklist = updateMembers(rule.blacklist);
+      if (ruleChanged) {
+        changed = true;
+        return { ...rule, name: nextName, whitelist: nextWhitelist, blacklist: nextBlacklist };
       }
-      return item;
+      return rule;
     });
-    let usersChanged = false;
-    const nextUsers = persisted.enabledUsers.map((item) => {
-      const live = userNames.get(item.id);
-      if (live && live !== item.name) {
-        usersChanged = true;
-        return { ...item, name: live };
-      }
-      return item;
-    });
-    if (groupsChanged || usersChanged) {
-      void updateConfig({
-        ...(groupsChanged ? { enabledGroups: nextGroups } : {}),
-        ...(usersChanged ? { enabledUsers: nextUsers } : {}),
-      }).catch(() => {});
+
+    if (changed) {
+      void updateConfig({ groupRules: nextRules }).catch(() => {});
     }
-  }, [groupNames, userNames, persisted.enabledGroups, persisted.enabledUsers, updateConfig]);
+  }, [groupNames, userNames, persisted.groupRules, updateConfig]);
 
   const persistPatch = (patch: Partial<MediaPrivacyConfig>) => {
     void updateConfig(patch).catch(() => {});
@@ -127,42 +150,36 @@ export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps)
     '--mp-scale': String(visuals.edgeScale),
   } as CSSProperties;
 
-  const isGroups = activeTab === 'groups';
-  const currentList: readonly ManagedTarget[] = isGroups ? persisted.enabledGroups : persisted.enabledUsers;
-
-  const handleAdd = async () => {
+  const handleAddGroup = async () => {
     const trimmed = inputId.trim();
     if (!trimmed || adding) return;
     if (!/^\d{5,15}$/.test(trimmed)) {
-      setInputError(isGroups ? '请输入正确的 QQ 群号' : '请输入正确的 QQ 号');
+      setInputError('请输入正确的 QQ 群号');
       return;
     }
     setInputError(undefined);
     setAdding(true);
     try {
-      const uin = Number(trimmed);
-      const activeChat = ctx.workspace.getActiveChat();
-      const activeGroupUin = activeChat?.peer.scene === 'group' ? activeChat.peer.uin : undefined;
-      const resolvedName = isGroups
-        ? (groupNames?.get(trimmed) ?? (await resolveGroupName(ctx, uin)))
-        : (userNames?.get(trimmed) ??
-            (await resolveUserName(ctx, uin, activeGroupUin !== undefined ? { groupUin: activeGroupUin } : undefined)));
-
-      const { nextList, added } = addTarget(currentList, { id: trimmed, name: resolvedName });
-      if (!added) {
-        setInputId('');
-        return;
-      }
-      persistPatch(isGroups ? { enabledGroups: nextList } : { enabledUsers: nextList });
+      const resolvedName = groupNames?.get(trimmed) ?? (await resolveGroupName(ctx, Number(trimmed)));
+      const { nextRules } = addGroupRule(persisted.groupRules, { id: trimmed, name: resolvedName });
+      persistPatch({ groupRules: nextRules });
       setInputId('');
     } finally {
       setAdding(false);
     }
   };
 
-  const handleRemove = (id: string) => {
-    const nextList = removeTarget(currentList, id);
-    persistPatch(isGroups ? { enabledGroups: nextList } : { enabledUsers: nextList });
+  const handleToggleRule = (rule: GroupNsfwRule) => {
+    const { nextRules } = toggleGroupEnabled(persisted.groupRules, { id: rule.id, name: rule.name });
+    persistPatch({ groupRules: nextRules });
+  };
+
+  const handleRemoveRule = (groupId: string) => {
+    persistPatch({ groupRules: removeGroupRule(persisted.groupRules, groupId) });
+  };
+
+  const handleRemoveMember = (groupId: string, mode: GroupFilterMode, memberId: string) => {
+    persistPatch({ groupRules: removeGroupMember(persisted.groupRules, groupId, mode, memberId) });
   };
 
   return (
@@ -211,38 +228,10 @@ export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps)
 
       <Separator />
 
-      {/* Managed groups & users */}
+      {/* Managed groups & per-group whitelist/blacklist members */}
       <div className="mp-manage">
         <div className="mp-manage-header">
-          <span className="mp-manage-title">已开启 NSFW 防护</span>
-          <div className="mp-seg" role="tablist" aria-label="防护对象分类">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={isGroups}
-              className={`mp-seg-btn ${isGroups ? 'is-active' : ''}`}
-              onClick={() => {
-                setActiveTab('groups');
-                setInputId('');
-                setInputError(undefined);
-              }}
-            >
-              群聊 ({persisted.enabledGroups.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={!isGroups}
-              className={`mp-seg-btn ${!isGroups ? 'is-active' : ''}`}
-              onClick={() => {
-                setActiveTab('users');
-                setInputId('');
-                setInputError(undefined);
-              }}
-            >
-              用户 ({persisted.enabledUsers.length})
-            </button>
-          </div>
+          <span className="mp-manage-title">群聊防护 ({persisted.groupRules.length})</span>
         </div>
 
         <div className="mp-add-row">
@@ -252,7 +241,7 @@ export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps)
               setInputId(value);
               if (inputError) setInputError(undefined);
             }}
-            placeholder={isGroups ? '输入群号添加…' : '输入 QQ 号添加…'}
+            placeholder="输入群号添加…"
             isInvalid={Boolean(inputError)}
             errorMessage={inputError}
             monospace
@@ -260,7 +249,7 @@ export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps)
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
                 event.preventDefault();
-                void handleAdd();
+                void handleAddGroup();
               }
             }}
           />
@@ -269,37 +258,70 @@ export function SettingsPanel({ ctx, config, updateConfig }: SettingsPanelProps)
             size="sm"
             isDisabled={!inputId.trim()}
             isPending={adding}
-            onPress={() => void handleAdd()}
+            onPress={() => void handleAddGroup()}
           >
             添加
           </Button>
         </div>
 
-        {currentList.length === 0 ? (
+        {persisted.groupRules.length === 0 ? (
           <p className="mp-empty">
-            {isGroups
-              ? '暂未开启任何群聊，可在群聊右上角点击图标或在会话列表右键开启'
-              : '暂未开启任何用户，可点击对方头像卡片选择「NSFW 开启」'}
+            暂未配置任何群聊，可在群聊右上角点击图标开启，或右键该图标管理群成员白名单/黑名单
           </p>
         ) : (
           <ul className="mp-target-list">
-            {currentList.map((item) => {
-              const liveName = isGroups ? groupNames?.get(item.id) : userNames?.get(item.id);
-              const displayName = liveName || item.name;
+            {persisted.groupRules.map((rule) => {
+              const displayName = groupNames?.get(rule.id) || rule.name;
+              const active = isGroupRuleActive(rule);
+              const activeMembers = rule.mode === 'blacklist' ? rule.blacklist : rule.whitelist;
               return (
-                <li key={item.id} className="mp-target-row">
-                  <div className="mp-target-meta">
-                    <span className="mp-target-name">{displayName || item.id}</span>
-                    {displayName && <span className="mp-target-id">{item.id}</span>}
+                <li key={rule.id} className="mp-group-card">
+                  <div className="mp-group-card-top">
+                    <div className="mp-target-meta">
+                      <span className="mp-target-name">{displayName || rule.id}</span>
+                      <span className="mp-target-sub">
+                        {displayName && <span className="mp-target-id">{rule.id}</span>}
+                        <span>{ruleModeSummary(rule)}</span>
+                      </span>
+                    </div>
+                    <div className="mp-group-card-actions">
+                      <Switch
+                        size="sm"
+                        isSelected={active}
+                        onChange={() => handleToggleRule(rule)}
+                        aria-label={`切换 ${displayName || rule.id} NSFW 防护`}
+                      />
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onPress={() => handleRemoveRule(rule.id)}
+                        aria-label={`移除 ${displayName || rule.id}`}
+                      >
+                        移除
+                      </Button>
+                    </div>
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onPress={() => handleRemove(item.id)}
-                    aria-label={`移除 ${displayName || item.id}`}
-                  >
-                    移除
-                  </Button>
+
+                  {activeMembers.length > 0 && (
+                    <div className="mp-member-chips">
+                      {activeMembers.map((member) => {
+                        const memberLabel = userNames?.get(member.id) || member.name || member.id;
+                        return (
+                          <span key={member.id} className="mp-member-chip">
+                            <span className="mp-member-chip-name">{memberLabel}</span>
+                            <button
+                              type="button"
+                              className="mp-member-chip-rm"
+                              aria-label={`移除 ${memberLabel}`}
+                              onClick={() => handleRemoveMember(rule.id, rule.mode, member.id)}
+                            >
+                              ×
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
                 </li>
               );
             })}

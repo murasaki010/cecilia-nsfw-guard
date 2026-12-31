@@ -37,6 +37,11 @@
 
 /* ── Group chat header toggle & context menu icon ────────────────────────── */
 
+.mp-header-trigger {
+  display: inline-flex;
+  align-items: center;
+}
+
 .mp-header-btn {
   width: 32px;
   height: 32px;
@@ -58,80 +63,147 @@
   height: 14px;
 }
 
-/* ── Avatar profile card & contact detail action ─────────────────────────── */
+/* ── Group member whitelist / blacklist dialog ───────────────────────────── */
 
-.mp-profile-section {
-  border-top: 1px solid var(--separator);
-  padding: 6px;
+.mp-member-dialog {
+  width: 100%;
+  font-family: var(--font-ui);
 }
 
-.mp-profile-action {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+.mp-mode-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--default);
+}
+
+.mp-mode-btn {
   border: 0;
-  border-radius: 12px;
-  padding: 6px 10px;
+  border-radius: 8px;
+  padding: 6px 8px;
   background: transparent;
-  color: var(--foreground);
-  font-size: 13px;
-  text-align: left;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
-  outline: none;
   transition: background-color 140ms ease, color 140ms ease;
 }
 
-.mp-profile-action:hover {
-  background: var(--default-hover);
-}
-
-.mp-profile-action:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
-.mp-profile-action.is-nsfw {
-  background: var(--danger-soft);
-  color: var(--danger-soft-foreground);
-}
-
-.mp-profile-action.is-nsfw:hover {
-  background: color-mix(in srgb, var(--danger-soft) 85%, var(--danger));
-}
-
-.mp-profile-action-left {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.mp-profile-action-icon {
-  display: inline-flex;
-  flex-shrink: 0;
-  color: var(--muted);
-}
-
-.mp-profile-action:hover .mp-profile-action-icon {
+.mp-mode-btn:hover {
   color: var(--foreground);
 }
 
-.mp-profile-action.is-nsfw .mp-profile-action-icon {
-  color: var(--danger-soft-foreground);
+.mp-mode-btn.is-active {
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
-.mp-profile-action-label {
+.mp-mode-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.mp-member-search {
+  width: 100%;
+}
+
+.mp-manual-add {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--default);
+}
+
+.mp-manual-add-text {
+  font-size: 12px;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.mp-member-list-wrap {
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.mp-member-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 0;
+}
+
+.mp-member-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mp-member-row {
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--default);
+  transition: background-color 140ms ease;
+}
+
+.mp-member-row.is-checked {
+  background: var(--accent-soft);
+}
+
+.mp-member-checkbox {
+  width: 100%;
+}
+
+.mp-member-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.mp-member-name {
+  font-size: 13px;
+  color: var(--foreground);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.mp-contact-btn {
+.mp-member-id {
+  font-size: 11px;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.mp-dialog-footer {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mp-dialog-footer-left {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.mp-dialog-count {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── Settings panel ──────────────────────────────────────────────────────── */
@@ -223,7 +295,7 @@
   cursor: pointer;
 }
 
-/* Target management section */
+/* Group rule management */
 .mp-manage {
   display: flex;
   flex-direction: column;
@@ -243,42 +315,9 @@
   color: var(--foreground);
 }
 
-.mp-seg {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 999px;
-  background: var(--default);
-}
-
-.mp-seg-btn {
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1;
-  padding: 4px 9px;
-  border-radius: 999px;
-  cursor: pointer;
-  font-variant-numeric: tabular-nums;
-  transition: background-color 140ms ease, color 140ms ease;
-}
-
-.mp-seg-btn:hover {
-  color: var(--foreground);
-}
-
-.mp-seg-btn.is-active {
-  background: var(--surface);
-  color: var(--foreground);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
-}
-
 .mp-add-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
 }
 
@@ -304,26 +343,39 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  max-height: 180px;
+  gap: 6px;
+  max-height: 220px;
   overflow-y: auto;
 }
 
-.mp-target-row {
+.mp-group-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--default);
+}
+
+.mp-group-card-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 8px 6px 10px;
-  border-radius: 10px;
-  background: var(--default);
+}
+
+.mp-group-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .mp-target-meta {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  gap: 1px;
+  gap: 2px;
 }
 
 .mp-target-name {
@@ -334,11 +386,58 @@
   white-space: nowrap;
 }
 
-.mp-target-id {
+.mp-target-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 11px;
   color: var(--muted);
+  flex-wrap: wrap;
+}
+
+.mp-target-id {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-variant-numeric: tabular-nums;
+}
+
+.mp-member-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-top: 2px;
+}
+
+.mp-member-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 11px;
+}
+
+.mp-member-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 120px;
+}
+
+.mp-member-chip-rm {
+  border: 0;
+  padding: 0 2px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.mp-member-chip-rm:hover {
+  color: var(--foreground);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -3,10 +3,10 @@
   "apiVersion": 1,
   "id": "nsfw-guard",
   "name": "NSFW 防护",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "author": "murasaki010",
-  "description": "在群聊顶栏或点击头像卡片开启 NSFW 防护，高斯模糊聊天缩略图（悬停清晰），支持在设置中管理防护名单。",
-  "minCeciliaVersion": "0.29.0",
+  "description": "在群聊顶栏一键开启 NSFW 高斯模糊防护（悬停清晰），右键该图标可配置群成员白名单与黑名单。",
+  "minCeciliaVersion": "0.22.0",
   "permissions": ["contacts:read"],
   "renderer": "renderer.mjs",
   "styles": "styles.css",
@@ -16,8 +16,7 @@
   },
   "defaultConfig": {
     "blurStrength": 55,
-    "enabledGroups": [],
-    "enabledUsers": []
+    "groupRules": []
   },
   "configSchema": {
     "blurStrength": {

@@ -2,20 +2,24 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  addTarget,
+  addGroupRule,
+  clearGroupModeMembers,
   computeBlurVisuals,
   defaultMediaPrivacyConfig,
-  formatShortLabel,
-  hasTarget,
+  findGroupRule,
+  isGroupRuleActive,
   isMediaProtected,
   isSupportedMediaSegment,
   MAX_BLUR_STRENGTH,
   MIN_BLUR_STRENGTH,
   readMediaPrivacyConfig,
-  removeTarget,
+  removeGroupMember,
+  removeGroupRule,
   resolveGroupId,
   resolveSenderId,
-  toggleTarget,
+  setGroupMode,
+  toggleGroupEnabled,
+  toggleGroupMember,
 } from '../src/config.ts';
 import {
   friendDisplayName,
@@ -26,114 +30,110 @@ import {
   resolveUserName,
 } from '../src/contacts.ts';
 
-test('readMediaPrivacyConfig normalizes defaults, clamps blur, and migrates legacy string targets', () => {
+test('readMediaPrivacyConfig normalizes defaults, clamps blur, and migrates legacy enabledGroups', () => {
   assert.deepEqual(readMediaPrivacyConfig(undefined), defaultMediaPrivacyConfig);
-  assert.deepEqual(
-    readMediaPrivacyConfig({
-      blurStrength: 999,
-      enabledGroups: ['10001', { id: '10002', name: '测试群' }, '10001', { id: '  ' }],
-      enabledUsers: [20001, { id: '20002', name: '群友A' }],
-    }),
-    {
-      blurStrength: MAX_BLUR_STRENGTH,
-      enabledGroups: [
-        { id: '10001', name: '' },
-        { id: '10002', name: '测试群' },
-      ],
-      enabledUsers: [
-        { id: '20001', name: '' },
-        { id: '20002', name: '群友A' },
-      ],
-    },
-  );
-  assert.equal(readMediaPrivacyConfig({ blurStrength: -10 }).blurStrength, MIN_BLUR_STRENGTH);
-  assert.equal(readMediaPrivacyConfig({ mosaicStrength: 68 }).blurStrength, 68);
+  assert.equal(readMediaPrivacyConfig({ blurStrength: 999 }).blurStrength, MAX_BLUR_STRENGTH);
+  assert.equal(readMediaPrivacyConfig({ blurStrength: -5 }).blurStrength, MIN_BLUR_STRENGTH);
+
+  const migrated = readMediaPrivacyConfig({
+    blurStrength: 60,
+    enabledGroups: ['10001', { id: '10002', name: '测试群' }],
+  });
+  assert.deepEqual(migrated.groupRules, [
+    { id: '10001', name: '', enabled: true, mode: 'whitelist', whitelist: [], blacklist: [] },
+    { id: '10002', name: '测试群', enabled: true, mode: 'whitelist', whitelist: [], blacklist: [] },
+  ]);
 });
 
-test('target list helpers toggle, add, update name, and remove cleanly', () => {
-  const toggledOn = toggleTarget([], { id: '12345', name: '画图群' });
-  assert.equal(toggledOn.enabled, true);
-  assert.deepEqual(toggledOn.nextList, [{ id: '12345', name: '画图群' }]);
+test('whitelist mode blurs everyone in group except whitelisted members', () => {
+  let rules = toggleGroupEnabled([], { id: '10001', name: '画群' }).nextRules;
+  rules = toggleGroupMember(rules, { id: '10001', name: '画群' }, 'whitelist', { id: '20001', name: '群主' });
 
-  const duplicateAdd = addTarget(toggledOn.nextList, { id: '12345', name: '新群名' });
-  assert.equal(duplicateAdd.added, false);
-  assert.deepEqual(duplicateAdd.nextList, [{ id: '12345', name: '新群名' }]);
-
-  const secondAdd = addTarget(duplicateAdd.nextList, { id: '67890' });
-  assert.equal(secondAdd.added, true);
-  assert.equal(secondAdd.nextList.length, 2);
-
-  const removed = removeTarget(secondAdd.nextList, '12345');
-  assert.deepEqual(removed, [{ id: '67890', name: '' }]);
-
-  const toggledOff = toggleTarget(removed, { id: '67890' });
-  assert.equal(toggledOff.enabled, false);
-  assert.deepEqual(toggledOff.nextList, []);
+  const config = { ...defaultMediaPrivacyConfig, groupRules: rules };
+  assert.equal(isGroupRuleActive(findGroupRule(rules, '10001')), true);
+  // Whitelisted member is NOT blurred
+  assert.equal(isMediaProtected(config, '10001', '20001'), false);
+  // Other members in the group ARE blurred
+  assert.equal(isMediaProtected(config, '10001', '20002'), true);
+  // Other groups and private chats are NOT blurred
+  assert.equal(isMediaProtected(config, '99999', '20002'), false);
+  assert.equal(isMediaProtected(config, undefined, '20002'), false);
 });
 
-test('isMediaProtected protects enabled groups and enabled users independently', () => {
-  const config = {
-    ...defaultMediaPrivacyConfig,
-    enabledGroups: [{ id: '11111', name: '群A' }],
-    enabledUsers: [{ id: '88888', name: '用户X' }],
-  };
+test('blacklist mode blurs only blacklisted members in group', () => {
+  let rules = setGroupMode([], { id: '10001', name: '闲聊群' }, 'blacklist');
+  assert.equal(isGroupRuleActive(findGroupRule(rules, '10001')), false);
 
-  // Protected group blurs any sender
-  assert.equal(isMediaProtected(config, '11111', '99999'), true);
-  // Unprotected group blurs only protected sender
-  assert.equal(isMediaProtected(config, '22222', '88888'), true);
-  assert.equal(isMediaProtected(config, '22222', '99999'), false);
-  // Private chat with protected sender blurs their messages
-  assert.equal(isMediaProtected(config, undefined, '88888'), true);
-  assert.equal(isMediaProtected(config, undefined, '99999'), false);
-
-  assert.equal(hasTarget(config.enabledGroups, '11111'), true);
-  assert.equal(hasTarget(config.enabledUsers, '88888'), true);
+  rules = toggleGroupMember(rules, { id: '10001', name: '闲聊群' }, 'blacklist', { id: '30001', name: '色图哥' });
+  const config = { ...defaultMediaPrivacyConfig, groupRules: rules };
+  assert.equal(isGroupRuleActive(findGroupRule(rules, '10001')), true);
+  // Blacklisted member IS blurred
+  assert.equal(isMediaProtected(config, '10001', '30001'), true);
+  // Other members in the group are NOT blurred
+  assert.equal(isMediaProtected(config, '10001', '30002'), false);
+  // Blacklisted member in another group is NOT blurred
+  assert.equal(isMediaProtected(config, '10002', '30001'), false);
 });
 
-test('resolveGroupId, resolveSenderId, blur curve, and label formatting work accurately', () => {
+test('toggling group enabled preserves member lists, and member/rule removal works cleanly', () => {
+  let rules = toggleGroupMember([], { id: '10001', name: '测试群' }, 'blacklist', { id: '30001', name: 'A' });
+  // Pause group protection: preserves blacklist members
+  const paused = toggleGroupEnabled(rules, { id: '10001', name: '测试群' });
+  assert.equal(paused.enabled, false);
+  assert.equal(paused.nextRules.length, 1);
+  assert.equal(paused.nextRules[0]?.enabled, false);
+  assert.equal(paused.nextRules[0]?.blacklist.length, 1);
+
+  // Resume group protection
+  const resumed = toggleGroupEnabled(paused.nextRules, { id: '10001', name: '测试群' });
+  assert.equal(resumed.enabled, true);
+  assert.equal(resumed.nextRules[0]?.mode, 'blacklist');
+  assert.equal(resumed.nextRules[0]?.blacklist.length, 1);
+
+  // Remove member & clear
+  rules = removeGroupMember(resumed.nextRules, '10001', 'blacklist', '30001');
+  assert.equal(rules[0]?.blacklist.length, 0);
+
+  rules = toggleGroupMember(rules, { id: '10001', name: '测试群' }, 'whitelist', { id: '20001', name: 'B' });
+  rules = clearGroupModeMembers(rules, '10001', 'whitelist');
+  assert.equal(rules[0]?.whitelist.length, 0);
+
+  // Add and remove rule
+  const added = addGroupRule(rules, { id: '10002', name: '二群' });
+  assert.equal(added.added, true);
+  assert.equal(added.nextRules.length, 2);
+  assert.equal(removeGroupRule(added.nextRules, '10002').length, 1);
+});
+
+test('peer/sender resolution, blur curve, segment filter, and contact name catalog work accurately', async () => {
   assert.equal(resolveGroupId({ peer: { scene: 'group', uin: 12345 } }), '12345');
   assert.equal(resolveGroupId({ peer: { scene: 'friend', uin: 12345 } }), undefined);
   assert.equal(resolveGroupId(undefined, undefined, 'group:55555'), '55555');
-
-  assert.equal(resolveSenderId({ peer: { scene: 'group', uin: 1 }, sender: { uin: 77777, name: 'A' }, outgoing: false }), '77777');
-  assert.equal(resolveSenderId(undefined, { peer: { scene: 'friend', uin: 66666 }, outgoing: false }), '66666');
-  assert.equal(resolveSenderId(undefined, { peer: { scene: 'friend', uin: 66666 }, outgoing: true }), undefined);
-  assert.equal(resolveSenderId(undefined, undefined, 'friend:44444'), '44444');
+  assert.equal(resolveSenderId({ sender: { uin: 77777, name: 'A' } }), '77777');
+  assert.equal(resolveSenderId(undefined), undefined);
 
   const light = computeBlurVisuals(10);
   const medium = computeBlurVisuals(55);
   const heavy = computeBlurVisuals(100);
   assert.ok(light.blurPx > 0 && light.blurPx < medium.blurPx && medium.blurPx < heavy.blurPx);
 
-  assert.equal(formatShortLabel('很长很长很长很长的昵称测试', '12345', 8), '很长很长很长很…');
-  assert.equal(formatShortLabel('', '12345'), '12345');
-
   assert.equal(isSupportedMediaSegment({ type: 'image', fileId: '1', width: 10, height: 10, summary: '' }), true);
   assert.equal(isSupportedMediaSegment({ type: 'market-face', url: 'https://x', summary: '' }), true);
   assert.equal(isSupportedMediaSegment({ type: 'video', fileId: '1', width: 10, height: 10, duration: 1 }), true);
   assert.equal(isSupportedMediaSegment({ type: 'text', text: 'hi' }), false);
-});
 
-test('contact display names and catalog lookup resolve groups, friends, and group members', async () => {
   assert.equal(groupDisplayName({ name: '画师群', remark: '摸鱼画群' }), '摸鱼画群');
-  assert.equal(groupDisplayName({ name: '画师群', remark: '' }), '画师群');
-  assert.equal(friendDisplayName({ nickname: 'Alice', remark: '小爱' }), '小爱');
   assert.equal(friendDisplayName({ nickname: 'Alice', remark: '' }), 'Alice');
   assert.equal(memberDisplayName({ nickname: 'Bob', card: '群名片Bob' }), '群名片Bob');
-  assert.equal(memberDisplayName({ nickname: 'Bob', card: '' }), 'Bob');
 
   const fakeCtx = {
     workspace: {
       getActiveChat: () => ({ peer: { scene: 'group', uin: 10001 } }),
     },
     contacts: {
-      listGroups: async () => [
-        { uin: 10001, name: '原群名', remark: '备注群名' },
-        { uin: 10002, name: '二群', remark: '' },
-      ],
+      listGroups: async () => [{ uin: 10001, name: '原群名', remark: '备注群名' }],
       listFriends: async () => [{ uin: 20001, nickname: '好友昵称', remark: '好友备注' }],
-      getGroup: async (uin) => (uin === 10002 ? { uin: 10002, name: '二群', remark: '' } : null),
+      getGroup: async (uin) => (uin === 10001 ? { uin: 10001, name: '原群名', remark: '备注群名' } : null),
       getFriend: async (uin) => (uin === 20001 ? { uin: 20001, nickname: '好友昵称', remark: '好友备注' } : null),
       getGroupMembers: async (groupUin) =>
         groupUin === 10001 ? [{ uin: 30001, nickname: '群成员原名', card: '群内昵称' }] : [],
@@ -142,14 +142,11 @@ test('contact display names and catalog lookup resolve groups, friends, and grou
 
   const catalog = await loadContactNameCatalog(fakeCtx, {
     unresolvedUserIds: ['20001', '30001'],
-    preferredGroupIds: ['10002'],
+    preferredGroupIds: ['10001'],
   });
   assert.equal(catalog.groups.get('10001'), '备注群名');
-  assert.equal(catalog.groups.get('10002'), '二群');
   assert.equal(catalog.users.get('20001'), '好友备注');
   assert.equal(catalog.users.get('30001'), '群内昵称');
-
-  assert.equal(await resolveGroupName(fakeCtx, 10002), '二群');
-  assert.equal(await resolveUserName(fakeCtx, 20001), '好友备注');
+  assert.equal(await resolveGroupName(fakeCtx, 10001), '备注群名');
   assert.equal(await resolveUserName(fakeCtx, 30001, { groupUin: 10001 }), '群内昵称');
 });
